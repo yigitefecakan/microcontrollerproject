@@ -1,0 +1,145 @@
+***** DeedsMcE Project File *****
+* If you read this message, you need to install the last version of Deeds! *
+FVR 3
+SYS 1
+CPU 1
+FCK 2
+ROM 4
+RAM 4
+PIA 0
+PIB 1
+PIC 2
+PID 3
+PIE 4
+PIF 5
+PIG 6
+PIH 7
+POA 0
+POB 1
+POC 2
+POD 3
+POE 4
+POF 5
+POG 6
+POH 7
+INT 007 SRC 002 PRT 000 TMD 001 TIN 019 EIN 003 
+INT 006 SRC 002 PRT 000 TMD 001 TIN 019 EIN 003 
+INT 005 SRC 002 PRT 000 TMD 001 TIN 019 EIN 003 
+INT 004 SRC 002 PRT 000 TMD 001 TIN 019 EIN 003 
+INT 003 SRC 002 PRT 000 TMD 001 TIN 019 EIN 003 
+INT 002 SRC 002 PRT 000 TMD 001 TIN 019 EIN 003 
+INT 001 SRC 002 PRT 000 TMD 001 TIN 019 EIN 003 
+INT 000 SRC 002 PRT 000 TMD 001 TIN 019 EIN 003 
+******* Project File END ********
+; DMC1 - CABIN CONTROL PROCESSOR
+; IA Port (00h): Target Floor Data (from DMC2 OA)
+; IB Port (01h): Bit 0 = REQ (from DMC2 OB0)
+; OA Port (00h): Bit 0 = ACK (to DMC2 IA0)
+; OC Port (03h): 7-Segment Display
+
+ORG 0000h
+    DI                  
+    JP START            
+
+; --- INTERRUPT SERVICE ROUTINE (ISR) ---
+ORG 0038h               
+EMERGENCY_STOP:
+    DI                  
+    LD A, 40h           ; Display '-' (Error/Stop)
+    OUT (03h), A        
+HALT_LOOP:
+    JP HALT_LOOP 
+
+; --- MAIN PROGRAM ---
+START:
+    LD C, 00h           ; Initialize current floor to 0
+    CALL SHOW_FLOOR
+    EI  
+
+
+;HANDSHAKING
+WAIT_REQUEST:
+    IN A, (01h)         ; Read Request Bit
+    BIT 0, A            ;Is button pushed?
+    JP Z, WAIT_REQUEST
+    
+    IN A, (00h)         ; Read Target Floor
+    LD B, A             ; Store Target in B
+    LD A, 01h           ; Send ACK (acknowledge)("I took a message DMC2!)
+    OUT (00h), A
+
+WAIT_REQ_RELEASE:
+    IN A, (01h)
+    BIT 0, A             ;Still pushing the button?
+    JP NZ, WAIT_REQ_RELEASE
+
+MOVE_LOGIC:
+    LD A, C             ; Load current floor
+    CP B                ; Compare current with target
+    JP Z, ARRIVED      
+    JP C, MOVE_UP
+    JP MOVE_DOWN
+
+ARRIVED:
+    LD A, 00h           ; Clear ACK signal
+    OUT (00h), A        
+    JP WAIT_REQUEST
+
+MOVE_UP:
+    CALL DELAY
+    INC C
+    CALL SHOW_FLOOR
+    JP MOVE_LOGIC
+
+MOVE_DOWN:
+    CALL DELAY
+    DEC C
+    CALL SHOW_FLOOR
+    JP MOVE_LOGIC
+
+; --- DISPLAY LOGIC ---
+SHOW_FLOOR:
+    LD A, C
+    CP 00h
+    JP Z, DISP_0
+    CP 01h
+    JP Z, DISP_1
+    CP 02h
+    JP Z, DISP_2
+    CP 03h
+    JP Z, DISP_3
+    RET
+
+DISP_0:
+    LD A, 3Fh ;0011 1111
+    OUT (03h), A
+    RET
+
+DISP_1:
+    LD A, 06h ;0000 0110
+    OUT (03h), A
+    RET
+
+DISP_2:
+    LD A, 5Bh
+    OUT (03h), A
+    RET
+
+DISP_3:
+    LD A, 4Fh
+    OUT (03h), A
+    RET
+
+; --- DELAY ROUTINE ---
+SPEED EQU 50h
+
+DELAY:
+    LD D, SPEED
+D1:
+    LD E, SPEED
+D2:
+    DEC E
+    JP NZ, D2
+    DEC D
+    JP NZ, D1
+    RET

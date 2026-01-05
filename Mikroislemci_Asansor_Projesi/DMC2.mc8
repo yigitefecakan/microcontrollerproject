@@ -1,0 +1,181 @@
+***** DeedsMcE Project File *****
+* If you read this message, you need to install the last version of Deeds! *
+FVR 3
+SYS 1
+CPU 1
+FCK 2
+ROM 4
+RAM 4
+PIA 0
+PIB 1
+PIC 2
+PID 3
+PIE 4
+PIF 5
+PIG 6
+PIH 7
+POA 0
+POB 1
+POC 2
+POD 3
+POE 4
+POF 5
+POG 6
+POH 7
+INT 007 SRC 002 PRT 000 TMD 001 TIN 019 EIN 003 
+INT 006 SRC 002 PRT 000 TMD 001 TIN 019 EIN 003 
+INT 005 SRC 002 PRT 000 TMD 001 TIN 019 EIN 003 
+INT 004 SRC 002 PRT 000 TMD 001 TIN 019 EIN 003 
+INT 003 SRC 002 PRT 000 TMD 001 TIN 019 EIN 003 
+INT 002 SRC 002 PRT 000 TMD 001 TIN 019 EIN 003 
+INT 001 SRC 002 PRT 000 TMD 001 TIN 019 EIN 003 
+INT 000 SRC 002 PRT 000 TMD 001 TIN 019 EIN 003 
+******* Project File END ********
+; DMC2 - FLOOR CALL PROCESSOR
+; OA Port (00h): Data Output (to DMC1 IA)
+; OB Port (01h): Bit 0 = REQ (to DMC1 IB0)
+; IA Port (00h): Bit 0 = ACK (from DMC1 OA0)
+; IB Port (01h): Floor Buttons (Bits 0-3)
+; OC Port (02h): Floor Indicator LEDs
+
+ORG 0000h
+    DI
+    JP START
+
+; --- INTERRUPT SERVICE ROUTINE ---
+ORG 0038h
+    DI
+HALT_LOOP:
+    JP HALT_LOOP        ; Infinite loop for emergency/halt
+
+; --- MAIN PROGRAM ---
+START:
+    LD L, 00h           ; Use L register as 'Memory' for floor requests
+    LD A, 00h
+    OUT (02h), A        ; Clear all LEDs
+    EI                  
+
+POLL_BUTTONS:           
+    IN A, (01h)         ; Read buttons
+    
+    BIT 0, A
+    CALL NZ, SAVE_F0
+    BIT 1, A
+    CALL NZ, SAVE_F1
+    BIT 2, A
+    CALL NZ, SAVE_F2
+    BIT 3, A
+    CALL NZ, SAVE_F3
+
+    ; Check if there are any pending requests in L
+    LD A, L
+    AND A               
+    JP Z, POLL_BUTTONS
+
+    ; Priority selection (Floor 0 has highest priority)
+    BIT 0, A
+    JP NZ, SEND_F0
+    BIT 1, A
+    JP NZ, SEND_F1
+    BIT 2, A
+    JP NZ, SEND_F2
+    BIT 3, A
+    JP NZ, SEND_F3
+    JP POLL_BUTTONS
+
+; --- MEMORY SUBROUTINES ---
+SAVE_F0:
+    SET 0, L            
+    LD A, L
+    OUT (02h), A        ; Update LEDs
+    RET
+SAVE_F1:
+    SET 1, L
+    LD A, L
+    OUT (02h), A
+    RET
+SAVE_F2:
+    SET 2, L
+    LD A, L
+    OUT (02h), A
+    RET
+SAVE_F3:
+    SET 3, L
+    LD A, L
+    OUT (02h), A
+    RET
+
+; --- SEND DATA BLOCKS ---
+SEND_F0:
+    LD B, 00h
+    JP HANDSHAKE
+SEND_F1:
+    LD B, 01h
+    JP HANDSHAKE
+SEND_F2:
+    LD B, 02h
+    JP HANDSHAKE
+SEND_F3:
+    LD B, 03h
+    JP HANDSHAKE
+
+HANDSHAKE:
+    LD A, B
+    OUT (00h), A        ; Send target floor number
+    LD A, 01h
+    OUT (01h), A        ; Assert REQ (Request) signal
+
+WAIT_ACK_HIGH:
+    IN A, (00h)
+    BIT 0, A
+    JP Z, WAIT_ACK_HIGH
+    
+    LD A, 00h
+    OUT (01h), A        ; De-assert REQ signal
+
+WAIT_ACK_LOW:
+    ; Continue polling buttons while moving to update memory
+    IN A, (01h)
+    BIT 0, A
+    CALL NZ, SAVE_F0
+    BIT 1, A
+    CALL NZ, SAVE_F1
+    BIT 2, A
+    CALL NZ, SAVE_F2
+    BIT 3, A
+    CALL NZ, SAVE_F3
+
+    ; Wait for DMC1 to signal "Arrived" (ACK bit goes to 0)
+    IN A, (00h)
+    BIT 0, A
+    JP NZ, WAIT_ACK_LOW
+
+; --- ARRIVED: CLEAR FLOOR FROM MEMORY ---
+    LD A, B
+    CP 00h
+    JP Z, CLR_0
+    CP 01h
+    JP Z, CLR_1
+    CP 02h
+    JP Z, CLR_2
+    CP 03h
+    JP Z, CLR_3
+    JP POLL_BUTTONS
+
+CLR_0:
+    RES 0, L
+    JP UPDATE_LEDS
+CLR_1:
+    RES 1, L
+    JP UPDATE_LEDS
+CLR_2:
+    RES 2, L
+    JP UPDATE_LEDS
+CLR_3:
+    RES 3, L
+    JP UPDATE_LEDS
+
+UPDATE_LEDS:
+    LD A, L
+    OUT (02h), A        ; Turn off the arrived floor's LED
+    JP POLL_BUTTONS
